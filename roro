@@ -1,0 +1,1047 @@
+local player = game.Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local productList = {
+    -- Inglês (só 7)
+    "please", "Please donate", "i'm broken", "sigma", "legendary", "help me", "no robux",
+    -- Português
+    "por favor", "me ajuda", "doa pra mim", "tô precisando",
+    "sem robux", "tô duro", "quebrado", "passa um robux",
+    "me salva", "pfv", "qualquer valor", "manda aí", "doa aí",
+    "apoia o br", "mano doa", "chefe doa", "patrão doa",
+    "meu rei doa", "socorro", "seja gente boa", "faz favor",
+    -- Memes BR
+    "bora bill", "receba", "six seven", "tá delicioso",
+    "acabou em pizza", "que isso campeão", "mitou",
+    "é nóis", "slc", "mano que isso", "caramba",
+    "ata", "nossa senhora", "age logo", "tô chocado",
+    "que mico", "misericórdia", "vai que vai",
+    "tendi nada", "tá maluco", "cê tá bem",
+    -- Só pontos
+    "...", ".....", ".......", ".........", "...........",
+}
+
+local function getRandomProduct()
+    return productList[math.random(1, #productList)]
+end
+
+local productName = getRandomProduct()
+local robuxAmount = "100"
+local username = "xBarqn"
+local currentBalance = 60847382
+local donationRecipient = ""
+
+local function formatNumber(num)
+    local formatted = tostring(num)
+    local k
+    while true do
+        formatted, k = string.gsub(formatted, "^(-?%d+)(%d%d%d)", '%1,%2')
+        if k == 0 then break end
+    end
+    return formatted
+end
+
+local function parseNumber(str)
+    local cleanedStr = string.gsub(str, ",", "")
+    return tonumber(cleanedStr)
+end
+
+local function getUsernameFromBoothItem(itemFrame)
+    local success, result = pcall(function()
+        for _, child in ipairs(itemFrame:GetDescendants()) do
+            if child:IsA("TextLabel") or child:IsA("TextButton") then
+                local text = child.Text
+                if text and string.find(text, "@") then
+                    local usernameMatch = string.match(text, "@([%w_]+)")
+                    if usernameMatch then
+                        return usernameMatch
+                    end
+                end
+            end
+        end
+        return nil
+    end)
+    if success and result then return result end
+    return nil
+end
+
+-- Extrai nome e imagem da GamePass direto do ItemFrame da barraca
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local function getItemInfoFromBoothItem(itemFrame, passId)
+    local foundName  = nil
+    local foundImage = nil
+
+    -- 1) Tenta varrer o ItemFrame visualmente
+    if itemFrame then
+        pcall(function()
+            for _, child in ipairs(itemFrame:GetDescendants()) do
+
+                if not foundName and (child:IsA("TextLabel") or child:IsA("TextButton")) then
+                    local t = child.Text
+                    if t and t ~= "" then
+                        local isPrice    = tonumber(t:gsub(",","")) ~= nil
+                        local isUsername = t:find("@") ~= nil
+                        local isTooShort = #t <= 1
+                        if not isPrice and not isUsername and not isTooShort then
+                            foundName = t
+                        end
+                    end
+                end
+
+                if not foundImage and child:IsA("ImageLabel") then
+                    local img = child.Image
+                    if img and img ~= "" then
+                        local bad = img:find("robux") or img:find("AvatarHeadShot")
+                                 or img:find("type=Avatar") or img:find("107982183930589")
+                                 or img:find("rbxasset")
+                        if not bad then
+                            foundImage = img
+                        end
+                    end
+                end
+            end
+        end)
+    end
+
+    -- 2) Fallback: busca nome e imagem via MarketplaceService pelo ID da GamePass
+    if passId and passId > 0 and (not foundName or not foundImage) then
+        pcall(function()
+            local info = MarketplaceService:GetProductInfo(passId, Enum.InfoType.GamePass)
+            if info then
+                if not foundName and info.Name and info.Name ~= "" then
+                    foundName = info.Name
+                end
+                if not foundImage and info.IconImageAssetId and info.IconImageAssetId > 0 then
+                    foundImage = "rbxthumb://type=Asset&id=" .. tostring(info.IconImageAssetId) .. "&w=150&h=150"
+                end
+            end
+        end)
+    end
+
+    -- 3) Último fallback de imagem: thumbnail direto pelo ID
+    if not foundImage and passId and passId > 0 then
+        foundImage = "rbxthumb://type=GamePass&id=" .. tostring(passId) .. "&w=150&h=150"
+    end
+
+    return foundName, foundImage
+end
+
+local function updateDonatedValue(amountToAdd)
+    local customCoreGui = playerGui:FindFirstChild("CustomCoreGui")
+    if customCoreGui then
+        local playerlist = customCoreGui:FindFirstChild("Playerlist")
+        if playerlist then
+            local scrollingFrame = playerlist:FindFirstChild("ScrollingFrame")
+            if scrollingFrame then
+                local userId = tostring(player.UserId)
+                local userFrame = scrollingFrame:FindFirstChild("User" .. userId)
+                if userFrame then
+                    local stats = userFrame:FindFirstChild("Stats")
+                    if stats then
+                        local donated = stats:FindFirstChild("Donated")
+                        if donated then
+                            local currentDonatedText = donated.Text
+                            local cleanedText = string.gsub(currentDonatedText, "[^%d,]", "")
+                            local currentDonated = parseNumber(cleanedText) or 0
+                            local newDonated = currentDonated + amountToAdd
+                            
+                            for _, child in ipairs(donated:GetChildren()) do
+                                child:Destroy()
+                            end
+                            
+                            donated.Text = ""
+                            
+                            local robuxIcon = Instance.new("ImageLabel")
+                            robuxIcon.Size = UDim2.new(0, 16, 0, 16)
+                            robuxIcon.Position = UDim2.new(0, 0, 0.5, -8)
+                            robuxIcon.BackgroundTransparency = 1
+                            robuxIcon.Image = "rbxasset://textures/ui/common/robux@3x.png"
+                            robuxIcon.ImageColor3 = Color3.fromRGB(59, 255, 56)
+                            robuxIcon.Parent = donated
+                            
+                            local amountText = Instance.new("TextLabel")
+                            amountText.Size = UDim2.new(1, -20, 1, 0)
+                            amountText.Position = UDim2.new(0, 20, 0, 0)
+                            amountText.BackgroundTransparency = 1
+                            amountText.Text = formatNumber(newDonated)
+                            amountText.TextColor3 = Color3.fromRGB(59, 255, 56)
+                            amountText.Font = Enum.Font.GothamSemibold
+                            amountText.TextSize = 14
+                            amountText.TextXAlignment = Enum.TextXAlignment.Left
+                            amountText.Parent = donated
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function createPurchaseGUI(donationAmount, recipientUsername, itemName, itemImage)
+    -- Usa o nome real da GamePass se capturado, senão sorteia um aleatório
+    productName = (itemName and itemName ~= "") and itemName or getRandomProduct()
+    
+    local parsedRobux = parseNumber(tostring(donationAmount))
+    if not parsedRobux or parsedRobux <= 0 then
+        parsedRobux = 100
+    end
+    
+    local newBalance = currentBalance - parsedRobux
+    
+    if recipientUsername and recipientUsername ~= "" then
+        donationRecipient = recipientUsername
+    else
+        donationRecipient = username
+    end
+    
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "PurchasePopup"
+    screenGui.Parent = playerGui
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 480, 0, 235)
+    mainFrame.Position = UDim2.new(0.5, -240, -1, 0)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(39, 41, 48)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+    Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -20, 0, 42)
+    title.Position = UDim2.new(0, 18, 0, 8)
+    title.BackgroundTransparency = 1
+    title.Text = "Comprar item"
+    title.TextColor3 = Color3.new(1, 1, 1)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 23
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = mainFrame
+
+    local balanceContainer = Instance.new("Frame")
+    balanceContainer.Size = UDim2.new(0, 130, 0, 42)
+    balanceContainer.Position = UDim2.new(1, -175, 0, 8)
+    balanceContainer.BackgroundTransparency = 1
+    balanceContainer.Parent = mainFrame
+
+    local balanceRobuxIcon = Instance.new("ImageLabel")
+    balanceRobuxIcon.Size = UDim2.new(0, 22, 0, 22)
+    balanceRobuxIcon.Position = UDim2.new(0, 0, 0.5, -11)
+    balanceRobuxIcon.BackgroundTransparency = 1
+    balanceRobuxIcon.Image = "rbxasset://textures/ui/common/robux@3x.png"  -- mesmo do preço
+    balanceRobuxIcon.ImageColor3 = Color3.new(1, 1, 1)
+    balanceRobuxIcon.Parent = balanceContainer
+
+    local balanceAmount = Instance.new("TextLabel")
+    balanceAmount.Size = UDim2.new(1, -28, 1, 0)
+    balanceAmount.Position = UDim2.new(0, 28, 0, 0)
+    balanceAmount.BackgroundTransparency = 1
+    balanceAmount.Text = formatNumber(newBalance)
+    balanceAmount.TextColor3 = Color3.new(1, 1, 1)
+    balanceAmount.Font = Enum.Font.GothamBold
+    balanceAmount.TextSize = 18
+    balanceAmount.TextXAlignment = Enum.TextXAlignment.Left
+    balanceAmount.TextYAlignment = Enum.TextYAlignment.Center
+    balanceAmount.Parent = balanceContainer
+
+    local closeButton = Instance.new("TextButton")
+    closeButton.Size = UDim2.new(0, 40, 0, 42)
+    closeButton.Position = UDim2.new(1, -48, 0, 8)
+    closeButton.BackgroundTransparency = 1
+    closeButton.Text = "X"
+    closeButton.Font = Enum.Font.GothamBold
+    closeButton.TextSize = 22
+    closeButton.TextColor3 = Color3.fromRGB(200, 200, 200)
+    closeButton.Parent = mainFrame
+
+    local productImage = Instance.new("ImageLabel")
+    productImage.Size = UDim2.new(0, 75, 0, 75)   -- menor
+    productImage.Position = UDim2.new(0, 18, 0, 65)
+    productImage.BackgroundTransparency = 1
+    productImage.Image = (itemImage and itemImage ~= "") and itemImage or "http://www.roblox.com/asset/?id=13600173502"
+    productImage.Parent = mainFrame
+
+    local productNameLabel = Instance.new("TextLabel")
+    productNameLabel.Size = UDim2.new(1, -120, 0, 32)
+    productNameLabel.Position = UDim2.new(0, 108, 0, 68)
+    productNameLabel.BackgroundTransparency = 1
+    productNameLabel.Text = productName
+    productNameLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
+    productNameLabel.Font = Enum.Font.GothamBold
+    productNameLabel.TextSize = 24
+    productNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    productNameLabel.Parent = mainFrame
+
+    local priceContainer = Instance.new("Frame")
+    priceContainer.Size = UDim2.new(0, 100, 0, 30)
+    priceContainer.Position = UDim2.new(0, 108, 0, 105)
+    priceContainer.BackgroundTransparency = 1
+    priceContainer.Parent = mainFrame
+
+    local priceIcon = Instance.new("ImageLabel")
+    priceIcon.Size = UDim2.new(0, 22, 0, 22)
+    priceIcon.Position = UDim2.new(0, 0, 0.5, -11)
+    priceIcon.BackgroundTransparency = 1
+    priceIcon.Image = "rbxasset://textures/ui/common/robux@3x.png"
+    priceIcon.ImageColor3 = Color3.new(1, 1, 1)
+    priceIcon.Parent = priceContainer
+
+    local priceLabel = Instance.new("TextLabel")
+    priceLabel.Size = UDim2.new(0, 80, 1, 0)
+    priceLabel.Position = UDim2.new(0, 28, 0, 0)
+    priceLabel.BackgroundTransparency = 1
+    priceLabel.Text = tostring(parsedRobux)
+    priceLabel.TextColor3 = Color3.new(1, 1, 1)   -- branco
+    priceLabel.Font = Enum.Font.GothamSemibold
+    priceLabel.TextSize = 18
+    priceLabel.TextXAlignment = Enum.TextXAlignment.Left
+    priceLabel.TextYAlignment = Enum.TextYAlignment.Center
+    priceLabel.Parent = priceContainer
+
+    -- ============================================================
+    -- BOTÃO BUY COM ANIMAÇÃO SHIMMER (esquerda → direita)
+    -- Cor escura base : #263d8f = RGB(38, 61, 143)
+    -- Cor clara shimmer: #335fff = RGB(51, 95, 255)
+    -- ============================================================
+    local COR_ESCURA  = Color3.fromRGB(38, 61, 143)   -- #263d8f
+    local COR_CLARA   = Color3.fromRGB(51, 95, 255)    -- #335fff
+
+    local buyButton = Instance.new("TextButton")
+    buyButton.Size = UDim2.new(0.88, 0, 0, 50)
+    buyButton.Position = UDim2.new(0.06, 0, 1, -68)
+    buyButton.BackgroundColor3 = COR_ESCURA
+    buyButton.Text = "Buy"
+    buyButton.TextColor3 = Color3.new(1, 1, 1)
+    buyButton.Font = Enum.Font.GothamBold
+    buyButton.TextSize = 22
+    buyButton.ClipsDescendants = true          -- necessário para o shimmer ficar preso ao botão
+    buyButton.Parent = mainFrame
+    Instance.new("UICorner", buyButton).CornerRadius = UDim.new(0, 12)
+
+    -- ----------------------------------------------------------------
+    -- SHIMMER: faixa clara que preenche o botão da esquerda → direita
+    -- UMA única passagem automática ao abrir o popup. Sem loop.
+    -- ----------------------------------------------------------------
+
+    local shimmer = Instance.new("Frame")
+    shimmer.Name = "Shimmer"
+    shimmer.Size     = UDim2.new(0, 0, 1, 0)
+    shimmer.Position = UDim2.new(0, 0, 0, 0)
+    shimmer.BackgroundColor3 = COR_CLARA
+    shimmer.BackgroundTransparency = 0.5
+    shimmer.BorderSizePixel = 0
+    shimmer.ZIndex = buyButton.ZIndex + 1
+    shimmer.Parent = buyButton
+    Instance.new("UICorner", shimmer).CornerRadius = UDim.new(0, 12)
+
+    -- Remove o texto nativo (fica atrás do shimmer no Roblox)
+    -- e cria um TextLabel separado com ZIndex maior, sempre branco
+    buyButton.Text = ""
+    shimmer.ZIndex = 2
+
+    local buyLabel = Instance.new("TextLabel")
+    buyLabel.Size = UDim2.new(1, 0, 1, 0)
+    buyLabel.Position = UDim2.new(0, 0, 0, 0)
+    buyLabel.BackgroundTransparency = 1
+    buyLabel.Text = "Comprar"
+    buyLabel.TextColor3 = Color3.new(1, 1, 1)
+    buyLabel.Font = Enum.Font.GothamBold
+    buyLabel.TextSize = 22
+    buyLabel.ZIndex = 5   -- acima do shimmer (ZIndex 2)
+    buyLabel.Parent = buyButton
+
+    -- Gradiente suave na borda direita do shimmer (fade out)
+    local shimmerGradient = Instance.new("UIGradient")
+    shimmerGradient.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0,   0),
+        NumberSequenceKeypoint.new(0.75, 0),
+        NumberSequenceKeypoint.new(1,   0.6),
+    })
+    shimmerGradient.Rotation = 0
+    shimmerGradient.Parent = shimmer
+
+    -- Hover
+    buyButton.MouseEnter:Connect(function()
+        if buyButton.Active then
+            buyButton.BackgroundColor3 = Color3.fromRGB(44, 72, 168)
+        end
+    end)
+
+    buyButton.MouseLeave:Connect(function()
+        if buyButton.Active then
+            buyButton.BackgroundColor3 = COR_ESCURA
+        end
+    end)
+
+    -- Aparece o popup e JÁ executa a animação (sem precisar clicar)
+    spawn(function()
+        wait(1.5)   -- aguarda o popup descer na tela
+        mainFrame:TweenPosition(
+            UDim2.new(0.5, -240, 0.5, -117.5),
+            Enum.EasingDirection.Out,
+            Enum.EasingStyle.Quad,
+            0.5,
+            true
+        )
+
+        -- Inicia o shimmer logo após o popup terminar de aparecer
+        wait(0.55)
+        local TweenService = game:GetService("TweenService")
+        local tween = TweenService:Create(
+            shimmer,
+            TweenInfo.new(2.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            { Size = UDim2.new(1, 0, 1, 0) }   -- expande até 100% da largura
+        )
+        tween:Play()
+        -- Animação termina sozinha; shimmer fica cobrindo o botão (fica como "cor clara de fundo")
+    end)
+
+    closeButton.MouseButton1Click:Connect(function()
+        mainFrame:TweenPosition(
+            UDim2.new(0.5, -240, -1, 0),
+            Enum.EasingDirection.In,
+            Enum.EasingStyle.Quad,
+            0.5,
+            true,
+            function()
+                screenGui:Destroy()
+            end
+        )
+    end)
+
+    buyButton.MouseButton1Click:Connect(function()
+        buyButton.Active = false
+        buyButton.AutoButtonColor = false
+
+        wait(2)
+
+        currentBalance = newBalance
+        updateDonatedValue(parsedRobux)
+
+        mainFrame:TweenPosition(
+            UDim2.new(0.5, -240, -1, 0),
+            Enum.EasingDirection.In,
+            Enum.EasingStyle.Quad,
+            0.5,
+            true,
+            function()
+                mainFrame.Visible = false
+
+                local successFrame = Instance.new("Frame")
+                successFrame.Size = UDim2.new(0, 420, 0, 210)
+                successFrame.Position = UDim2.new(0.5, -210, 0.5, -125)
+                successFrame.BackgroundColor3 = Color3.fromRGB(39, 41, 48)
+                successFrame.BorderSizePixel = 0
+                successFrame.Parent = screenGui
+                Instance.new("UICorner", successFrame).CornerRadius = UDim.new(0, 12)
+
+                local successTitle = Instance.new("TextLabel")
+                successTitle.Size = UDim2.new(1, -80, 0, 40)
+                successTitle.Position = UDim2.new(0, 20, 0, 15)
+                successTitle.BackgroundTransparency = 1
+                successTitle.Text = "Compra concluída"
+                successTitle.TextColor3 = Color3.new(1, 1, 1)
+                successTitle.Font = Enum.Font.GothamBold
+                successTitle.TextSize = 20
+                successTitle.TextXAlignment = Enum.TextXAlignment.Left
+                successTitle.Parent = successFrame
+
+                local closeX = Instance.new("TextButton")
+                closeX.Size = UDim2.new(0, 40, 0, 40)
+                closeX.Position = UDim2.new(1, -50, 0, 15)
+                closeX.BackgroundTransparency = 1
+                closeX.Text = "X"
+                closeX.TextColor3 = Color3.fromRGB(200, 200, 200)
+                closeX.Font = Enum.Font.GothamBold
+                closeX.TextSize = 24
+                closeX.Parent = successFrame
+
+                local checkBorder = Instance.new("Frame")
+                checkBorder.Size = UDim2.new(0, 46, 0, 46)
+                checkBorder.Position = UDim2.new(0.5, -23, 0, 52)
+                checkBorder.BackgroundColor3 = Color3.new(1, 1, 1)
+                checkBorder.BorderSizePixel = 0
+                checkBorder.Parent = successFrame
+                Instance.new("UICorner", checkBorder).CornerRadius = UDim.new(1, 0)
+
+                local checkCircle = Instance.new("Frame")
+                checkCircle.Size = UDim2.new(1, -6, 1, -6)
+                checkCircle.Position = UDim2.new(0, 3, 0, 3)
+                checkCircle.BackgroundColor3 = Color3.fromRGB(39, 41, 48)
+                checkCircle.BorderSizePixel = 0
+                checkCircle.Parent = checkBorder
+                Instance.new("UICorner", checkCircle).CornerRadius = UDim.new(1, 0)
+
+                local checkMark = Instance.new("TextLabel")
+                checkMark.Size = UDim2.new(1, 0, 1, 0)
+                checkMark.BackgroundTransparency = 1
+                checkMark.Text = "✓"
+                checkMark.TextColor3 = Color3.new(1, 1, 1)
+                checkMark.Font = Enum.Font.GothamBold
+                checkMark.TextSize = 36
+                checkMark.Parent = checkCircle
+
+                local successMessage = Instance.new("TextLabel")
+                successMessage.Size = UDim2.new(1, -40, 0, 35)
+                successMessage.Position = UDim2.new(0, 20, 0, 108)
+                successMessage.BackgroundTransparency = 1
+                successMessage.Text = "Você conseguiu comprar " .. productName .. "."
+                successMessage.TextColor3 = Color3.fromRGB(200, 200, 200)
+                successMessage.Font = Enum.Font.Gotham
+                successMessage.TextSize = 15
+                successMessage.TextXAlignment = Enum.TextXAlignment.Center
+                successMessage.TextWrapped = true
+                successMessage.Parent = successFrame
+
+                local okButton = Instance.new("TextButton")
+                okButton.Size = UDim2.new(0.9, 0, 0, 48)
+                okButton.Position = UDim2.new(0.05, 0, 1, -63)
+                okButton.BackgroundColor3 = Color3.fromRGB(63, 105, 255)
+                okButton.Text = "OK"
+                okButton.TextColor3 = Color3.new(1, 1, 1)
+                okButton.Font = Enum.Font.GothamBold
+                okButton.TextSize = 18
+                okButton.Parent = successFrame
+                Instance.new("UICorner", okButton).CornerRadius = UDim.new(0, 8)
+
+                closeX.MouseButton1Click:Connect(function()
+                    successFrame:TweenPosition(
+                        UDim2.new(0.5, -210, 1.5, 0),
+                        Enum.EasingDirection.In,
+                        Enum.EasingStyle.Quad,
+                        0.4,
+                        true,
+                        function()
+                            successFrame:Destroy()
+                            screenGui:Destroy()
+                        end
+                    )
+                end)
+
+                okButton.MouseButton1Click:Connect(function()
+                    successFrame:TweenPosition(
+                        UDim2.new(0.5, -210, 1.5, 0),
+                        Enum.EasingDirection.In,
+                        Enum.EasingStyle.Quad,
+                        0.4,
+                        true,
+                        function()
+                            successFrame:Destroy()
+
+                            spawn(function()
+                                wait(0.5)
+
+                                local textService = game:GetService("TextService")
+                                local notificationText = "sent gift!"
+                                local textSize = textService:GetTextSize(notificationText, 20, Enum.Font.GothamBlack, Vector2.new(10000, 50))
+                                local padding = 80
+                                local minWidth = 200
+                                local calculatedWidth = math.max(textSize.X + padding, minWidth)
+
+                                local notifFrame = Instance.new("Frame")
+                                notifFrame.Size = UDim2.new(0, calculatedWidth, 0, 50)
+                                notifFrame.Position = UDim2.new(0.5, -calculatedWidth/2, 0.82, 0)
+                                notifFrame.BackgroundColor3 = Color3.fromRGB(255, 51, 145)
+                                notifFrame.BorderSizePixel = 0
+                                notifFrame.Parent = screenGui
+                                Instance.new("UICorner", notifFrame).CornerRadius = UDim.new(0, 25)
+
+                                local content = Instance.new("Frame")
+                                content.Size = UDim2.new(1, -20, 1, 0)
+                                content.Position = UDim2.new(0, 10, 0, 0)
+                                content.BackgroundTransparency = 1
+                                content.Parent = notifFrame
+
+                                local giftIcon = Instance.new("ImageLabel")
+                                giftIcon.Size = UDim2.new(0, 28, 0, 28)
+                                giftIcon.Position = UDim2.new(0, 0, 0.5, -14)
+                                giftIcon.BackgroundTransparency = 1
+                                giftIcon.Image = "rbxassetid://7733946818"
+                                giftIcon.ImageColor3 = Color3.fromRGB(255, 255, 255)
+                                giftIcon.Parent = content
+
+                                local giftLabel = Instance.new("TextLabel")
+                                giftLabel.Size = UDim2.new(0, 0, 1, 0)
+                                giftLabel.BackgroundTransparency = 1
+                                giftLabel.Text = notificationText
+                                giftLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                                giftLabel.Font = Enum.Font.GothamBlack
+                                giftLabel.TextSize = 20
+                                giftLabel.TextXAlignment = Enum.TextXAlignment.Left
+                                giftLabel.TextYAlignment = Enum.TextYAlignment.Center
+                                giftLabel.Parent = content
+
+                                local giftIconWidth = 28
+                                local giftLabelWidth = textService:GetTextSize(notificationText, 20, Enum.Font.GothamBlack, Vector2.new(1000, 50)).X
+                                local spacing = 10
+
+                                giftIcon.Position = UDim2.new(0, 0, 0.5, -14)
+                                giftIcon.Size = UDim2.new(0, 28, 0, 28)
+                                giftLabel.Position = UDim2.new(0, giftIconWidth + spacing, 0, 0)
+                                giftLabel.Size = UDim2.new(0, giftLabelWidth, 0, 30)
+
+                                local totalWidth = giftIconWidth + giftLabelWidth + spacing
+                                local totalHeight = 30
+                                content.Size = UDim2.new(0, totalWidth, 0, totalHeight)
+                                content.Position = UDim2.new(0.5, -totalWidth/2, 0.5, -totalHeight/2)
+
+                                notifFrame:TweenPosition(
+                                    UDim2.new(0.5, -calculatedWidth/2, 0.77, 0),
+                                    Enum.EasingDirection.Out,
+                                    Enum.EasingStyle.Quad,
+                                    0.5,
+                                    true
+                                )
+
+                                wait(3)
+                                notifFrame:TweenPosition(
+                                    UDim2.new(0.5, -calculatedWidth/2, 1, 0),
+                                    Enum.EasingDirection.In,
+                                    Enum.EasingStyle.Quad,
+                                    0.5,
+                                    true,
+                                    function()
+                                        notifFrame:Destroy()
+                                        screenGui:Destroy()
+                                    end
+                                )
+                            end)
+                        end
+                    )
+                end)
+            end
+        )
+    end)
+end
+
+local function setupEventListener()
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+        local method = getnamecallmethod()
+        local args = {...}
+
+        if method == "FireServer" then
+            local success, path = pcall(function()
+                return self:GetFullName()
+            end)
+
+            if success and path then
+                local isBoothPrompt =
+                    string.find(path, "BoothUI") and string.find(path, "Items%.Frame%.Item%d+%.Prompt")
+
+                if isBoothPrompt and #args >= 3 and type(args[3]) == "number" and args[3] > 0 then
+
+                    -- args[1] = nome da GamePass (string)
+                    -- args[2] = boolean
+                    -- args[3] = preço
+                    local capturedName = nil
+                    if type(args[1]) == "string" and args[1] ~= "" then
+                        capturedName = args[1]
+                    end
+
+                    -- Tenta pegar imagem via StringValue "AssetName" no ItemFrame
+                    -- e também tenta MarketplaceService pelo AssetId se achar
+                    local capturedImage = nil
+                    local itemFrame = self.Parent
+                    if itemFrame then
+                        pcall(function()
+                            -- Procura StringValue com nome do asset para montar thumbnail
+                            local assetNameVal = itemFrame:FindFirstChild("AssetName")
+                            local assetTypeVal = itemFrame:FindFirstChild("AssetType")
+
+                            -- Tenta achar ImageLabel direto
+                            for _, c in ipairs(itemFrame:GetDescendants()) do
+                                if not capturedImage and c:IsA("ImageLabel") then
+                                    local img = c.Image
+                                    if img and img ~= ""
+                                       and not img:find("robux")
+                                       and not img:find("rbxasset")
+                                       and not img:find("107982183930589")
+                                       and not img:find("AvatarHeadShot")
+                                       and not img:find("type=Avatar") then
+                                        capturedImage = img
+                                    end
+                                end
+                                -- Pega nome do StringValue se ainda não tiver
+                                if not capturedName and c:IsA("StringValue") and c.Name == "AssetName" then
+                                    capturedName = c.Value
+                                end
+                            end
+                        end)
+                    end
+
+                    -- Busca nome E imagem via MarketplaceService pelo ID do Item no path
+                    -- Executa SEMPRE, independente de já ter imagem ou nome
+                    pcall(function()
+                        local itemId = tonumber(string.match(path, "Item(%d+)"))
+                        if itemId and itemId > 0 then
+                            local info = MarketplaceService:GetProductInfo(itemId, Enum.InfoType.GamePass)
+                            if info then
+                                if info.Name and info.Name ~= "" then
+                                    capturedName = info.Name  -- sempre usa o nome oficial
+                                end
+                                if not capturedImage and info.IconImageAssetId and info.IconImageAssetId > 0 then
+                                    capturedImage = "rbxthumb://type=Asset&id=" .. tostring(info.IconImageAssetId) .. "&w=150&h=150"
+                                end
+                            end
+                        end
+                    end)
+
+                    -- Username
+                    local boothOwnerUsername = username
+                    if itemFrame then
+                        boothOwnerUsername = getUsernameFromBoothItem(itemFrame) or username
+                    end
+
+                    createPurchaseGUI(args[3], boothOwnerUsername, capturedName, capturedImage)
+                    return nil
+                end
+            end
+        end
+
+        return oldNamecall(self, ...)
+    end)
+end
+
+local settingsGui = Instance.new("ScreenGui")
+settingsGui.Name = "SettingsGUI"
+settingsGui.Parent = playerGui
+settingsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local settingsFrame = Instance.new("Frame")
+settingsFrame.Size = UDim2.new(0, 300, 0, 370)
+settingsFrame.Position = UDim2.new(0, 10, 0.5, -100)
+settingsFrame.BackgroundColor3 = Color3.fromRGB(30, 31, 34)
+settingsFrame.BorderSizePixel = 0
+settingsFrame.Visible = false
+settingsFrame.Parent = settingsGui
+Instance.new("UICorner", settingsFrame).CornerRadius = UDim.new(0, 16)
+
+local dragInput, dragStart, startPos
+settingsFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragStart = input.Position
+        startPos = settingsFrame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragStart = nil
+            end
+        end)
+    end
+end)
+
+settingsFrame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+game:GetService("UserInputService").InputChanged:Connect(function(input)
+    if input == dragInput and dragStart then
+        local delta = input.Position - dragStart
+        settingsFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+local settingsTitle = Instance.new("TextLabel")
+settingsTitle.Size = UDim2.new(1, -40, 0, 30)
+settingsTitle.Position = UDim2.new(0, 20, 0, 20)
+settingsTitle.BackgroundTransparency = 1
+settingsTitle.Text = "By snowwps"
+settingsTitle.TextColor3 = Color3.new(1, 1, 1)
+settingsTitle.Font = Enum.Font.GothamBold
+settingsTitle.TextSize = 18
+settingsTitle.TextXAlignment = Enum.TextXAlignment.Center
+settingsTitle.Parent = settingsFrame
+
+local settingsSubtitle = Instance.new("TextLabel")
+settingsSubtitle.Size = UDim2.new(1, -40, 0, 18)
+settingsSubtitle.Position = UDim2.new(0, 20, 0, 48)
+settingsSubtitle.BackgroundTransparency = 1
+settingsSubtitle.Text = "change your robux & nick"
+settingsSubtitle.TextColor3 = Color3.fromRGB(150, 150, 150)
+settingsSubtitle.Font = Enum.Font.Gotham
+settingsSubtitle.TextSize = 11
+settingsSubtitle.TextXAlignment = Enum.TextXAlignment.Center
+settingsSubtitle.Parent = settingsFrame
+
+local amountLabel = Instance.new("TextLabel")
+amountLabel.Size = UDim2.new(1, -40, 0, 18)
+amountLabel.Position = UDim2.new(0, 20, 0, 80)
+amountLabel.BackgroundTransparency = 1
+amountLabel.Text = "Amount"
+amountLabel.TextColor3 = Color3.fromRGB(180, 180, 180)
+amountLabel.Font = Enum.Font.Gotham
+amountLabel.TextSize = 12
+amountLabel.TextXAlignment = Enum.TextXAlignment.Center
+amountLabel.Parent = settingsFrame
+
+local robuxInput = Instance.new("TextBox")
+robuxInput.Size = UDim2.new(1, -40, 0, 40)
+robuxInput.Position = UDim2.new(0, 20, 0, 102)
+robuxInput.BackgroundColor3 = Color3.fromRGB(45, 46, 50)
+robuxInput.BorderSizePixel = 0
+robuxInput.Text = tostring(currentBalance)
+robuxInput.TextColor3 = Color3.new(1, 1, 1)
+robuxInput.Font = Enum.Font.Gotham
+robuxInput.TextSize = 14
+robuxInput.PlaceholderText = "Enter amount"
+robuxInput.PlaceholderColor3 = Color3.fromRGB(100, 100, 100)
+robuxInput.Parent = settingsFrame
+Instance.new("UICorner", robuxInput).CornerRadius = UDim.new(0, 8)
+
+local nickLabel = Instance.new("TextLabel")
+nickLabel.Size = UDim2.new(1, -40, 0, 18)
+nickLabel.Position = UDim2.new(0, 20, 0, 155)
+nickLabel.BackgroundTransparency = 1
+nickLabel.Text = "Nick"
+nickLabel.TextColor3 = Color3.fromRGB(180, 180, 180)
+nickLabel.Font = Enum.Font.Gotham
+nickLabel.TextSize = 12
+nickLabel.TextXAlignment = Enum.TextXAlignment.Center
+nickLabel.Parent = settingsFrame
+
+local nickInput = Instance.new("TextBox")
+nickInput.Size = UDim2.new(1, -40, 0, 40)
+nickInput.Position = UDim2.new(0, 20, 0, 177)
+nickInput.BackgroundColor3 = Color3.fromRGB(45, 46, 50)
+nickInput.BorderSizePixel = 0
+nickInput.Text = "xBarqn"
+nickInput.TextColor3 = Color3.new(1, 1, 1)
+nickInput.Font = Enum.Font.Gotham
+nickInput.TextSize = 14
+nickInput.PlaceholderText = "Enter nick"
+nickInput.PlaceholderColor3 = Color3.fromRGB(100, 100, 100)
+nickInput.Parent = settingsFrame
+Instance.new("UICorner", nickInput).CornerRadius = UDim.new(0, 8)
+
+local rankSettingsLabel = Instance.new("TextLabel")
+rankSettingsLabel.Size = UDim2.new(1, -40, 0, 18)
+rankSettingsLabel.Position = UDim2.new(0, 20, 0, 230)
+rankSettingsLabel.BackgroundTransparency = 1
+rankSettingsLabel.Text = "Posição (ex: #1)"
+rankSettingsLabel.TextColor3 = Color3.fromRGB(180, 180, 180)
+rankSettingsLabel.Font = Enum.Font.Gotham
+rankSettingsLabel.TextSize = 12
+rankSettingsLabel.TextXAlignment = Enum.TextXAlignment.Center
+rankSettingsLabel.Parent = settingsFrame
+
+local rankInput = Instance.new("TextBox")
+rankInput.Size = UDim2.new(1, -40, 0, 40)
+rankInput.Position = UDim2.new(0, 20, 0, 252)
+rankInput.BackgroundColor3 = Color3.fromRGB(45, 46, 50)
+rankInput.BorderSizePixel = 0
+rankInput.Text = "#1"
+rankInput.TextColor3 = Color3.new(1, 1, 1)
+rankInput.Font = Enum.Font.Gotham
+rankInput.TextSize = 14
+rankInput.PlaceholderText = "Ex: #19"
+rankInput.PlaceholderColor3 = Color3.fromRGB(100, 100, 100)
+rankInput.Parent = settingsFrame
+Instance.new("UICorner", rankInput).CornerRadius = UDim.new(0, 8)
+
+local applyButton = Instance.new("TextButton")
+applyButton.Size = UDim2.new(1, -40, 0, 40)
+applyButton.Position = UDim2.new(0, 20, 1, -55)
+applyButton.BackgroundColor3 = Color3.fromRGB(88, 101, 242)
+applyButton.BorderSizePixel = 0
+applyButton.Text = "Update"
+applyButton.TextColor3 = Color3.new(1, 1, 1)
+applyButton.Font = Enum.Font.GothamBold
+applyButton.TextSize = 15
+applyButton.Parent = settingsFrame
+Instance.new("UICorner", applyButton).CornerRadius = UDim.new(0, 10)
+
+applyButton.MouseEnter:Connect(function()
+    applyButton.BackgroundColor3 = Color3.fromRGB(78, 91, 222)
+end)
+
+applyButton.MouseLeave:Connect(function()
+    applyButton.BackgroundColor3 = Color3.fromRGB(88, 101, 242)
+end)
+
+applyButton.MouseButton1Click:Connect(function()
+    currentBalance = parseNumber(robuxInput.Text) or currentBalance
+    local newNick = nickInput.Text
+    local newRank = rankInput.Text
+    local character = player.Character
+    if character then
+        local head = character:FindFirstChild("Head")
+        if head then
+            local billboard = head:FindFirstChild("OverheadGui")
+            if billboard then
+                if newNick and newNick ~= "" then
+                    local label = billboard:FindFirstChild("OverheadName", true)
+                    if label then label.Text = newNick end
+                end
+                if newRank and newRank ~= "" then
+                    local label = billboard:FindFirstChild("RankLabel", true)
+                    if label then label.Text = newRank end
+                end
+            end
+        end
+    end
+end)
+
+local openGuiButton = Instance.new("ScreenGui")
+openGuiButton.Name = "OpenGUIButton"
+openGuiButton.Parent = playerGui
+openGuiButton.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+openGuiButton.ResetOnSpawn = false
+
+local buttonFrame = Instance.new("ImageButton")
+buttonFrame.Size = UDim2.new(0, 60, 0, 60)
+buttonFrame.Position = UDim2.new(0, 10, 0.5, -30)
+buttonFrame.BackgroundColor3 = Color3.fromRGB(39, 41, 48)
+buttonFrame.BorderSizePixel = 0
+buttonFrame.Parent = openGuiButton
+Instance.new("UICorner", buttonFrame).CornerRadius = UDim.new(0, 12)
+
+local buttonLabel = Instance.new("TextLabel")
+buttonLabel.Size = UDim2.new(1, 0, 1, 0)
+buttonLabel.BackgroundTransparency = 1
+buttonLabel.Text = "SW"
+buttonLabel.TextColor3 = Color3.fromRGB(99, 102, 241)
+buttonLabel.Font = Enum.Font.GothamBold
+buttonLabel.TextSize = 24
+buttonLabel.Parent = buttonFrame
+
+buttonFrame.MouseEnter:Connect(function()
+    buttonFrame.BackgroundColor3 = Color3.fromRGB(50, 52, 60)
+end)
+
+buttonFrame.MouseLeave:Connect(function()
+    buttonFrame.BackgroundColor3 = Color3.fromRGB(39, 41, 48)
+end)
+
+buttonFrame.MouseButton1Click:Connect(function()
+    settingsFrame.Visible = not settingsFrame.Visible
+end)
+
+local buttonDragInput, buttonDragStart, buttonStartPos
+buttonFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        buttonDragStart = input.Position
+        buttonStartPos = buttonFrame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                buttonDragStart = nil
+            end
+        end)
+    end
+end)
+
+buttonFrame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        buttonDragInput = input
+    end
+end)
+
+game:GetService("UserInputService").InputChanged:Connect(function(input)
+    if input == buttonDragInput and buttonDragStart then
+        local delta = input.Position - buttonDragStart
+        buttonFrame.Position = UDim2.new(buttonStartPos.X.Scale, buttonStartPos.X.Offset + delta.X, buttonStartPos.Y.Scale, buttonStartPos.Y.Offset + delta.Y)
+    end
+end)
+
+local userInputService = game:GetService("UserInputService")
+userInputService.InputBegan:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.F4 then
+        settingsFrame.Visible = not settingsFrame.Visible
+    end
+end)
+
+setupEventListener()
+
+local function createOverheadGui()
+    local character = player.Character or player.CharacterAdded:Wait()
+    local head = character:WaitForChild("Head")
+
+    if head:FindFirstChild("OverheadGui") then
+        head:FindFirstChild("OverheadGui"):Destroy()
+    end
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "OverheadGui"
+    billboard.Size = UDim2.new(0, 200, 0, 85)
+    billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+    billboard.AlwaysOnTop = false
+    billboard.ResetOnSpawn = false
+    billboard.Parent = head
+
+    local tagFrame = Instance.new("Frame")
+    tagFrame.Size = UDim2.new(0, 95, 0, 22)
+    tagFrame.Position = UDim2.new(0.5, -47, 0, 0)
+    tagFrame.BackgroundColor3 = Color3.fromRGB(235, 50, 80)
+    tagFrame.BorderSizePixel = 0
+    tagFrame.Parent = billboard
+    Instance.new("UICorner", tagFrame).CornerRadius = UDim.new(1, 0)
+
+    local tagLabel = Instance.new("TextLabel")
+    tagLabel.Size = UDim2.new(1, 0, 1, 0)
+    tagLabel.BackgroundTransparency = 1
+    tagLabel.Text = "Developer"
+    tagLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    tagLabel.Font = Enum.Font.GothamBold
+    tagLabel.TextSize = 15
+    tagLabel.Parent = tagFrame
+
+    local rankFrame = Instance.new("Frame")
+    rankFrame.Name = "RankFrame"
+    rankFrame.Size = UDim2.new(0, 38, 0, 18)
+    rankFrame.Position = UDim2.new(0.5, -19, 0, 25)
+    rankFrame.BackgroundColor3 = Color3.fromRGB(255, 80, 160)
+    rankFrame.BorderSizePixel = 0
+    rankFrame.Parent = billboard
+    Instance.new("UICorner", rankFrame).CornerRadius = UDim.new(1, 0)
+
+    local rankLabel = Instance.new("TextLabel")
+    rankLabel.Name = "RankLabel"
+    rankLabel.Size = UDim2.new(1, 0, 1, 0)
+    rankLabel.BackgroundTransparency = 1
+    rankLabel.Text = "#1"
+    rankLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    rankLabel.Font = Enum.Font.GothamBold
+    rankLabel.TextSize = 12
+    rankLabel.Parent = rankFrame
+
+    local nameFrame = Instance.new("Frame")
+    nameFrame.Size = UDim2.new(0, 200, 0, 28)
+    nameFrame.Position = UDim2.new(0.5, -100, 0, 46)
+    nameFrame.BackgroundTransparency = 1
+    nameFrame.Parent = billboard
+
+    local verifiedFrame = Instance.new("ImageLabel")
+    verifiedFrame.Size = UDim2.new(0, 20, 0, 20)
+    verifiedFrame.Position = UDim2.new(0.5, -52, 0.5, -10)
+    verifiedFrame.BackgroundTransparency = 1
+    verifiedFrame.Image = "rbxthumb://type=Asset&id=107982183930589&w=150&h=150"
+    verifiedFrame.Parent = nameFrame
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Name = "OverheadName"
+    nameLabel.Size = UDim2.new(0, 100, 1, 0)
+    nameLabel.Position = UDim2.new(0.5, -28, 0, 0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = "xBarqn"
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.Font = Enum.Font.Gotham
+    nameLabel.TextSize = 16
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    nameLabel.TextStrokeTransparency = 0.5
+    nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    nameLabel.Parent = nameFrame
+end
+
+createOverheadGui()
+player.CharacterAdded:Connect(function()
+    wait(0.5)
+    createOverheadGui()
+end)
+
+warn("========================================")
+warn("[✓ Script Loaded - By snowwps]")
+warn("Buy button: animação shimmer adicionada!")
+warn("Cor escura: #263d8f | Cor clara: #335fff")
+warn("========================================")
